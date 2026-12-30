@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NoQs Interview Portal</title>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    :root{font:16px/1.5 Arial,sans-serif;color:#211735;background:#faf8fd}
+    *{box-sizing:border-box}
+    body{margin:0}
+    header{background:#47128c;color:#fff;padding:20px max(20px,calc((100vw - 1200px)/2))}
+    main{max-width:1200px;margin:24px auto;padding:0 16px}
+    .signin{background:#fff;border:1px solid #dfd1ef;border-radius:12px;padding:18px;margin-bottom:16px}
+    #status{color:#554b65;margin:10px 0 0}
+    iframe{width:100%;height:78vh;min-height:560px;border:1px solid #dfd1ef;border-radius:12px;background:#fff}
+    :focus-visible{outline:3px solid #b99adf;outline-offset:2px}
+    @media(max-width:640px){iframe{height:75vh;min-height:500px}}
+  </style>
+</head>
+<body>
+  <header><strong>NoQs Interview Management Portal</strong></header>
+  <main>
+    <section class="signin">
+      <strong>Sign in with Google</strong>
+      <div id="googleSignIn"></div>
+      <p id="status" role="status" aria-live="polite">Loading sign-in…</p>
+    </section>
+    <iframe id="portal" title="NoQs Interview Management Portal" referrerpolicy="strict-origin-when-cross-origin"></iframe>
+  </main>
+  <script>
+    const CONFIG = Object.freeze({
+      clientId: 'PASTE_YOUR_GOOGLE_OAUTH_WEB_CLIENT_ID_HERE',
+      appUrl: 'PASTE_YOUR_DEPLOYED_APPS_SCRIPT_WEB_APP_URL_HERE'
+    });
+    const APP_ORIGIN_HOSTS = ['script.google.com', 'script.googleusercontent.com'];
+    const frame = document.getElementById('portal');
+    const status = document.getElementById('status');
+    let portalWindow = null;
+    let portalOrigin = '';
+    let pendingCredential = '';
+
+    function setStatus(message) {
+      status.textContent = message;
+    }
+
+    function sendCredential() {
+      if (!portalWindow || !portalOrigin || !pendingCredential) return;
+      portalWindow.postMessage({type:'NOQS_GOOGLE_ID_TOKEN',credential:pendingCredential},portalOrigin);
+      pendingCredential = '';
+      setStatus('Signing in…');
+    }
+
+    function onGoogleCredential(response) {
+      if (!response || !response.credential) {
+        setStatus('Google sign-in did not return a credential. Try again.');
+        return;
+      }
+      pendingCredential = response.credential;
+      sendCredential();
+    }
+
+    function allowedAppsScriptOrigin(origin) {
+      let hostname;
+      try { hostname = new URL(origin).hostname; } catch (e) { return false; }
+      return APP_ORIGIN_HOSTS.some(function(allowed) {
+        return hostname === allowed || hostname.endsWith('.' + allowed);
+      });
+    }
+
+    window.addEventListener('message', function(event) {
+      if (!allowedAppsScriptOrigin(event.origin)) return;
+      const message = event.data || {};
+      if (message.type !== 'NOQS_APP_READY') return;
+      portalWindow = event.source;
+      portalOrigin = event.origin;
+      if (pendingCredential) sendCredential();
+      else setStatus('Ready. Sign in with an approved Google account.');
+    });
+
+    if (CONFIG.clientId.indexOf('PASTE_') === 0 || CONFIG.appUrl.indexOf('PASTE_') === 0) {
+      setStatus('Setup required: add the OAuth Client ID and deployed Apps Script URL in this file.');
+    } else {
+      frame.src = CONFIG.appUrl;
+      const waitForGoogle = setInterval(function() {
+        if (!window.google || !google.accounts || !google.accounts.id) return;
+        clearInterval(waitForGoogle);
+        google.accounts.id.initialize({client_id:CONFIG.clientId,callback:onGoogleCredential});
+        google.accounts.id.renderButton(document.getElementById('googleSignIn'),{
+          theme:'filled_blue',shape:'pill',size:'large',text:'signin_with',width:280
+        });
+        setStatus('Ready. Sign in with an approved Google account.');
+      },100);
+      setTimeout(function() {
+        if (!window.google || !google.accounts || !google.accounts.id) {
+          clearInterval(waitForGoogle);
+          setStatus('Google sign-in could not load. Check your connection and refresh.');
+        }
+      },10000);
+    }
+  </script>
+</body>
+</html>
